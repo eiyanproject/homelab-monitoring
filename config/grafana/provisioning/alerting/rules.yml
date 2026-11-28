@@ -689,6 +689,42 @@ groups:
                   reducer: {params: [], type: last}
                   type: query
 
+  # vault-loop (n8n in CT 110 on eiyan2): the loop's queue and triggers. The
+  # container can die while the CT stays up, which the PVE guest rules miss.
+  - orgId: 1
+    name: vault-loop
+    folder: Homelab Alerts
+    interval: 1m
+    rules:
+      - uid: hm-vault-loop-down
+        title: vault-loop is not responding
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          summary: "vault-loop (n8n) has stopped answering its scrape"
+          runbook: "pct exec 110 -- docker compose -f /opt/vault-loop/docker-compose.yml ps, then logs --tail 100. n8n answers /healthz before it is ready, so check /healthz/readiness. Queued jobs wait; the 15-minute sweep requeues notes once it is back. Both mon LXCs scrape this target, so one node vmagent being down does not fire this."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max without(node) (up{service="vault-loop"})', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [1], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
   # The OCI box (outside tier). It cannot be scraped - the LAN has no route to
   # the tailnet - so oci/metrics-push.py posts node_exporter's output into both
   # stores as job="oci". The guests group's filesystem and swap rules already
