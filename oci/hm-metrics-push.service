@@ -1,0 +1,27 @@
+[Unit]
+Description=Push this host's node_exporter metrics to the homelab VictoriaMetrics
+Documentation=https://github.com/eiyanproject/homelab-monitoring
+After=network-online.target prometheus-node-exporter.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/hm-oci/push.env
+ExecStart=/usr/bin/python3 /opt/hm-oci/metrics-push.py
+Restart=always
+RestartSec=10
+
+# Same rule as the watchdog: a box this small must not be hurt by the thing
+# watching it.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

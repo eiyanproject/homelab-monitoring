@@ -688,3 +688,130 @@ groups:
                   query: {params: [B]}
                   reducer: {params: [], type: last}
                   type: query
+
+  # The OCI box (outside tier). It cannot be scraped - the LAN has no route to
+  # the tailnet - so oci/metrics-push.py posts node_exporter's output into both
+  # stores as job="oci". The guests group's filesystem and swap rules already
+  # match it; these are the ones specific to it.
+  # ⚠ ntfy runs ON this box. When the box or its ntfy is down, these reach you
+  # only through Discord/Telegram, if configured.
+  - orgId: 1
+    name: oci
+    folder: Homelab Alerts
+    interval: 1m
+    rules:
+      - uid: hm-oci-silent
+        title: OCI box stopped reporting
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} has pushed no metrics for over 5 minutes"
+          runbook: "Was reporting within a day, is not now. On the box: systemctl status hm-metrics-push prometheus-node-exporter tailscaled. If the box itself is down, ntfy is down with it - check the OCI console. Written as was-up-unless-is-up so it returns a positive value."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 86400, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max_over_time(oci_push_up{job="oci"}[1d]) unless oci_push_up{job="oci"}', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 86400, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [0], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-oci-service-down
+        title: OCI service not running
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.name }} is not active on {{ $labels.instance }}"
+          runbook: "sudo systemctl status {{ $labels.name }}; journalctl -u {{ $labels.name }} -n 100. ntfy or hm-watchdog down means the outside tier is blind; cloudflared or caddy down means the public site and the ntfy URL are unreachable. A unit that is not installed has no series and never fires."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: '1 - node_systemd_unit_state{job="oci", state="active", name=~"(ntfy|hm-watchdog|caddy|cloudflared|tailscaled)[.]service"}', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [0], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-oci-memory-low
+        title: OCI box memory nearly exhausted
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} has {{ with $values.A }}{{ humanize .Value }}{{ end }} percent memory available"
+          runbook: "A 1 GB VM: the OOM killer picks the biggest process, which may be ntfy or the site. ps -eo rss,comm --sort=-rss | head. MemAvailable, not MemFree - page cache is reclaimable."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'node_memory_MemAvailable_bytes{job="oci"} / node_memory_MemTotal_bytes{job="oci"} * 100', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [10], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-oci-rebooted
+        title: OCI box rebooted
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} booted {{ with $values.A }}{{ humanizeDuration .Value }}{{ end }} ago"
+          runbook: "Often OCI maintenance. Check that ntfy, hm-watchdog, cloudflared and the pusher all came back: systemctl --failed. Clears itself 30 minutes after boot."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'time() - node_boot_time_seconds{job="oci"}', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [1800], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query

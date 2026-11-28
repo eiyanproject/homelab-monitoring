@@ -296,15 +296,44 @@ looks identical to a quiet one. Three ways to cover it, in order of preference:
 | `docker-compose.yml` | The five services, pinned |
 | `config/vmagent/` | Scrape config, file-based service discovery |
 | `config/grafana/provisioning/` | Datasources, dashboards, contact points, alert rules |
-| `dashboards/` | Proxmox, Stack Health, a variable-free copy for public sharing, and one per service (catalog, jellyfin, learnbox) |
+| `dashboards/` | Proxmox, Stack Health, a variable-free copy for public sharing, the OCI box, and one per service (catalog, jellyfin, learnbox) |
 | `control/` | The always-on control panel (Alpine + Python stdlib) |
 | `scripts/` | Bootstrap, the host-side setup helpers, and `status.sh` |
 | `docs/` | Deploy guide, service contract, PVE alert notes |
-| `oci/` | The off-site tier: ntfy, the deadman watchdog, public-dashboard path |
+| `oci/` | The off-site tier: ntfy, the deadman watchdog, public-dashboard path, and the box's own login alerts and metrics |
 
 Community dashboards worth importing once the PVE push is live: **23855**
 (built for the PVE 9 push metrics), **1860** (Node Exporter Full), **24550** and
 **10347** (pve-exporter based).
+
+## Watching the OCI box itself
+
+`oci/setup-oci-host.sh`, run on the OCI box after `setup-oci.sh`, adds two
+things:
+
+- **Login alerts.** Every session opened or closed over ssh or on the console
+  goes to the phone through the box's own ntfy, with the source address and
+  the session's length. A `pam_exec` hook marked `optional`, sending in the
+  background: it cannot refuse or delay a login. `tailscale ssh` bypasses PAM
+  and is not reported.
+- **Metrics.** node_exporter on `127.0.0.1:9100`, and `metrics-push.py`
+  posting its output to **both** VictoriaMetrics stores every 30 s as
+  `job="oci"`. Push, not scrape: the LAN has no route to the tailnet. Each
+  store gets exactly one copy, with the same timestamp. The `OCI box`
+  dashboard and the `oci` alert group read it.
+
+The box needs no GitHub login: the repo is public, and `oci/update-oci.sh`
+makes `/home/scripts/monitoring` an anonymous https checkout, updates the
+watchdog, and runs `setup-oci-host.sh`:
+
+```bash
+sudo mkdir -p /home/scripts/monitoring && cd /home/scripts/monitoring
+sudo curl -fsSLO https://raw.githubusercontent.com/eiyanproject/homelab-monitoring/main/oci/update-oci.sh
+sudo bash update-oci.sh          # plan
+sudo bash update-oci.sh --yes    # apply; --ignore-users a,b for automation
+```
+
+Afterwards, `sudo /home/scripts/monitoring/oci/update-oci.sh --yes` updates it.
 
 ## Publishing one dashboard read-only
 
