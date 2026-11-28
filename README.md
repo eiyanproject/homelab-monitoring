@@ -215,10 +215,13 @@ sh scripts/render-alerting.sh /srv/monitoring && docker restart hm-grafana
 The same script also generates:
 
 - **One message shape** (`hm.title` / `hm.message`) for every channel:
-  `[CRITICAL] <rule>`, each alert's summary, then the rule's runbook.
-- **ntfy in template mode** (`NTFY_TEMPLATE=yes`, ntfy ≥ 2.6). Otherwise ntfy
-  shows Grafana's raw JSON, which is over its 4 KB limit and arrives as an
-  attachment. Criticals go at `urgent` priority and warnings at `default`.
+  `[CRITICAL] <rule>`, each alert's summary, then the rule's runbook. When it
+  clears: `[OK] Back to normal: <rule>`, how long it lasted, and the summary
+  re-evaluated at the moment it resolved (so it shows the value now).
+- **ntfy as a JSON publish** (Grafana's custom webhook payload, the `hm.ntfy`
+  template). Priority and tag follow the status: firing critical `5` 🚨,
+  firing warning `3` ⚠, back to normal `3` ✅ - a recovery no longer rings
+  as loud as the alert. Grafana's own body would exceed ntfy's 4 KB limit.
 - **A `warnings` contact point**: Discord if you have one, otherwise ntfy at
   normal priority. Before this, a node with no Discord sent warnings at
   critical priority.

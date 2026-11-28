@@ -29,7 +29,6 @@ env_get() {
 
 NTFY=$(env_get NTFY_URL)
 NTFY_TOKEN=$(env_get NTFY_TOKEN)
-NTFY_TEMPLATE=$(env_get NTFY_TEMPLATE); NTFY_TEMPLATE=${NTFY_TEMPLATE:-yes}
 DISCORD=$(env_get DISCORD_WEBHOOK_URL)
 TG_TOKEN=$(env_get TELEGRAM_BOT_TOKEN)
 TG_CHAT=$(env_get TELEGRAM_CHAT_ID)
@@ -49,29 +48,27 @@ if [ "$HAVE_NTFY" = no ] && [ "$HAVE_DISCORD" = no ] && [ "$HAVE_TG" = no ]; the
   exit 0
 fi
 
-# ntfy publishes the raw request body as the message. Grafana's webhook body is
-# its whole JSON payload, often over ntfy's 4 KB message limit, so it arrives
-# as an attachment you cannot read on a lock screen. ntfy's template mode
-# (?tpl=yes, ntfy >= 2.6) reads the JSON and uses only its title and message
-# fields, which the hm.* templates below fill. NTFY_TEMPLATE=no turns it off
-# for an older ntfy. Priority and tag are fixed per route, hence two URLs.
-ntfy_url() {  # $1 = priority, $2 = tag
-  case "$NTFY" in *\?*) sep='&' ;; *) sep='?' ;; esac
-  u="${NTFY}${sep}p=$1&ta=$2"
-  if [ "$NTFY_TEMPLATE" = yes ]; then
-    u="${u}&tpl=yes&t=%7B%7B.title%7D%7D&m=%7B%7B.message%7D%7D"
-  fi
-  printf '%s' "$u"
-}
+# ntfy gets a JSON publish, not Grafana's own body. Grafana's webhook payload is
+# its whole alert JSON, often over ntfy's 4 KB message limit, so it arrives as
+# an unreadable attachment - and a priority fixed in the URL made a "back to
+# normal" ring exactly as loud as the alert it ends. With a custom payload
+# (Grafana >= 12) the hm.ntfy template writes ntfy's JSON format itself
+# (POSTed to the server root, topic inside), so priority and tag follow the
+# alert's status: firing critical 5 + rotating_light, firing warning 3 +
+# warning, resolved 3 + white_check_mark. Any ntfy version reads it.
+NTFY_BASE=${NTFY%%\?*}            # drop a query string, if any
+NTFY_TOPIC=${NTFY_BASE##*/}
+NTFY_ROOT=${NTFY_BASE%/*}/
 
-ntfy_receiver() {  # $1 = uid, $2 = priority, $3 = tag
+ntfy_receiver() {  # $1 = uid, $2 = level (critical|warning)
   echo "      - uid: $1"
   echo "        type: webhook"
   echo "        settings:"
-  echo "          url: \"$(ntfy_url "$2" "$3")\""
+  echo "          url: \"${NTFY_ROOT}\""
   echo "          httpMethod: POST"
-  echo "          title: '{{ template \"hm.title\" . }}'"
-  echo "          message: '{{ template \"hm.message\" . }}'"
+  echo "          payload:"
+  echo "            template: '{{ template \"hm.ntfy\" . }}'"
+  echo "            vars: {topic: \"${NTFY_TOPIC}\", level: \"$2\"}"
   # A self-hosted ntfy set to deny-all needs a token. Without this the topic
   # name would be the only secret, and a leaked one lets anyone read alerts.
   if [ -n "$NTFY_TOKEN" ]; then
@@ -114,12 +111,13 @@ templates:
   - orgID: 1
     name: hm
     template: |
-      {{ define "hm.title" }}{{ if eq .Status "firing" }}[{{ .CommonLabels.severity | toUpper }}{{ if gt (len .Alerts.Firing) 1 }} x{{ len .Alerts.Firing }}{{ end }}]{{ else }}[RESOLVED]{{ end }} {{ .CommonLabels.alertname }}{{ end }}
+      {{ define "hm.title" }}{{ if eq .Status "firing" }}[{{ .CommonLabels.severity | toUpper }}{{ if gt (len .Alerts.Firing) 1 }} x{{ len .Alerts.Firing }}{{ end }}] {{ .CommonLabels.alertname }}{{ else }}[OK] Back to normal: {{ .CommonLabels.alertname }}{{ end }}{{ end }}
       {{ define "hm.message" }}{{ range .Alerts.Firing }}- {{ or .Annotations.summary .Labels.alertname }}
       {{ end }}{{ if .Alerts.Firing }}{{ with .CommonAnnotations.runbook }}
       What to do: {{ . }}
-      {{ end }}{{ end }}{{ range .Alerts.Resolved }}- resolved: {{ or .Annotations.summary .Labels.alertname }}
+      {{ end }}{{ end }}{{ range .Alerts.Resolved }}- back to normal after {{ (.EndsAt.Sub .StartsAt).Round 1000000000 }}: {{ or .Annotations.summary .Labels.alertname }}
       {{ end }}{{ end }}
+      {{ define "hm.ntfy" }}{{ if ne .Status "firing" }}{{ coll.Dict "topic" .Vars.topic "title" (tmpl.Exec "hm.title" .) "message" (tmpl.Exec "hm.message" .) "priority" 3 "tags" (coll.Slice "white_check_mark") | data.ToJSON }}{{ else if eq .Vars.level "critical" }}{{ coll.Dict "topic" .Vars.topic "title" (tmpl.Exec "hm.title" .) "message" (tmpl.Exec "hm.message" .) "priority" 5 "tags" (coll.Slice "rotating_light") | data.ToJSON }}{{ else }}{{ coll.Dict "topic" .Vars.topic "title" (tmpl.Exec "hm.title" .) "message" (tmpl.Exec "hm.message" .) "priority" 3 "tags" (coll.Slice "warning") | data.ToJSON }}{{ end }}{{ end }}
 
 TPL
   echo "contactPoints:"
@@ -129,7 +127,7 @@ TPL
   echo "  - orgId: 1"
   echo "    name: critical-all"
   echo "    receivers:"
-  if [ "$HAVE_NTFY" = yes ];    then ntfy_receiver hm-crit-ntfy urgent rotating_light; fi
+  if [ "$HAVE_NTFY" = yes ];    then ntfy_receiver hm-crit-ntfy critical; fi
   if [ "$HAVE_TG" = yes ];      then telegram_receiver hm-crit-telegram; fi
   if [ "$HAVE_DISCORD" = yes ]; then discord_receiver hm-crit-discord; fi
 
@@ -141,7 +139,7 @@ TPL
   if [ "$HAVE_DISCORD" = yes ]; then
     discord_receiver hm-warn-discord
   elif [ "$HAVE_NTFY" = yes ]; then
-    ntfy_receiver hm-warn-ntfy default warning
+    ntfy_receiver hm-warn-ntfy warning
   else
     telegram_receiver hm-warn-telegram
   fi
