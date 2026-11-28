@@ -202,7 +202,10 @@ policies:
         object_matchers:
           - ["severity", "=", "warning"]
         group_wait: 5m
-        group_interval: 30m
+        # group_interval is also how late "back to normal" can arrive after a
+        # warning clears; 5m, the same as criticals. group_wait stays 5m so a
+        # warning that flaps for a minute never notifies at all.
+        group_interval: 5m
         repeat_interval: ${WARN_REPEAT}
 ${MUTE_REF}
 EOF
