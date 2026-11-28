@@ -112,17 +112,30 @@ if [[ "$DO_METRICS" == yes ]]; then
     # (smartmon, apt, ...) - memory this box does not have.
     apt-get install -y -qq --no-install-recommends prometheus-node-exporter
   fi
+  # The flag was renamed in node_exporter 1.1: Ubuntu 20.04 ships 0.18.1,
+  # which knows only unit-whitelist and exits at once on unit-include.
+  # Ask the installed binary instead of assuming.
+  UNIT_FLAG="unit-include"
+  prometheus-node-exporter --help 2>&1 | grep -q 'collector.systemd.unit-include' || UNIT_FLAG="unit-whitelist"
+  echo "    $(prometheus-node-exporter --version 2>&1 | head -1 | cut -d' ' -f1-3), --collector.systemd.${UNIT_FLAG}"
   cat > /etc/default/prometheus-node-exporter <<EOF
 # Managed by setup-oci-host.sh. Localhost only: the pusher reads it, nobody else.
 # [.] rather than \. - this value passes through systemd's EnvironmentFile
 # unescaping and then \$ARGS splitting, and a bracket survives both unchanged.
-ARGS="--web.listen-address=127.0.0.1:9100 --collector.systemd --collector.systemd.unit-include=(${UNITS})[.](service|socket)"
+ARGS="--web.listen-address=127.0.0.1:9100 --collector.systemd --collector.systemd.${UNIT_FLAG}=(${UNITS})[.](service|socket)"
 EOF
   systemctl enable prometheus-node-exporter >/dev/null 2>&1 || true
   systemctl restart prometheus-node-exporter
-  sleep 2
-  curl -fs http://127.0.0.1:9100/metrics | grep -q '^node_boot_time_seconds' \
-    || die "node_exporter is not answering on 127.0.0.1:9100 - journalctl -u prometheus-node-exporter"
+  # A 1/8-OCPU box can take a while; give it 20 s, and on failure show why.
+  ok="no"
+  for _ in $(seq 1 20); do
+    if curl -fs http://127.0.0.1:9100/metrics 2>/dev/null | grep -q '^node_boot_time_seconds'; then ok="yes"; break; fi
+    sleep 1
+  done
+  if [[ "$ok" != yes ]]; then
+    journalctl -u prometheus-node-exporter -n 15 --no-pager 2>/dev/null | sed 's/^/    /' || true
+    die "node_exporter is not answering on 127.0.0.1:9100 (its log is above)"
+  fi
 
   echo "==> metrics pusher"
   install -m 755 "${SRC_DIR}/metrics-push.py" /opt/hm-oci/metrics-push.py
