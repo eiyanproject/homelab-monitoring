@@ -299,7 +299,7 @@ looks identical to a quiet one. Three ways to cover it, in order of preference:
 | `docker-compose.yml` | The five services, pinned |
 | `config/vmagent/` | Scrape config, file-based service discovery |
 | `config/grafana/provisioning/` | Datasources, dashboards, contact points, alert rules |
-| `dashboards/` | Proxmox, Stack Health, a variable-free copy for public sharing, the OCI box, and one per service (catalog, jellyfin, learnbox) |
+| `dashboards/` | Proxmox, Stack Health, a variable-free copy for public sharing, the OCI box, and one per service (catalog, jellyfin, learnbox, vault-loop) |
 | `control/` | The always-on control panel (Alpine + Python stdlib) |
 | `scripts/` | Bootstrap, the host-side setup helpers, and `status.sh` |
 | `docs/` | Deploy guide, service contract, PVE alert notes |
