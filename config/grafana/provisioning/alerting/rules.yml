@@ -851,3 +851,157 @@ groups:
                   query: {params: [B]}
                   reducer: {params: [], type: last}
                   type: query
+
+  # Platform box (CT 117 on eiyan2, eiyanproject/homelab docs/PLATFORM.md):
+  # the self-hosted runner and GlitchTip on one Docker engine, with the panel
+  # on :8080. Each summary names the action. The PVE guest rules already cover
+  # CT 117 stopping or its disk filling.
+  - orgId: 1
+    name: platform
+    folder: Homelab Alerts
+    interval: 1m
+    rules:
+      - uid: hm-platform-down
+        title: platform is not responding
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          summary: "The platform panel (192.168.0.117:8080) has stopped answering its scrape"
+          runbook: "Open http://192.168.0.117:8080 or run pct status 117 on eiyan2. Then pct exec 117 -- rc-service platform-panel status and tail /var/log/messages (tag platform-panel). Restart: pct exec 117 -- rc-service platform-panel restart."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max without(node) (up{service="platform"})', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [1], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-platform-glitchtip-down
+        title: GlitchTip is down
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          summary: "GlitchTip on the platform box has not answered for 10 minutes; apps' errors are only buffered by their SDKs"
+          runbook: "Panel -> Status -> Actions -> Restart glitchtip. Check the disk first (Free on this box): PostgreSQL stops when the disk is full. Logs: pct exec 117 -- docker compose -f /opt/glitchtip/compose.yaml logs --tail=100."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max without(node) (platform_part_up{part="glitchtip"})', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [1], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-platform-backup-stale
+        title: platform backup has not run
+        condition: B
+        for: 1h
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "No backup of GlitchTip and the panel has reached OMV for over 2 days"
+          runbook: "Panel -> Status: the OMV share row and 'Last backup run' say why (share not mounted, age key not set in Settings, pg_dump failed). Fix it, then Back up now. Silent until the first backup has ever succeeded."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: '(time() - max(last_over_time(platform_backup_last_success_timestamp_seconds[30d]))) / 3600', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [48], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-platform-guard-tripped
+        title: CI disk guard tripped
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "Free space on the platform box fell under the guard's floor: CI is paused (and running jobs killed under the lower floor)"
+          runbook: "Panel -> Status -> Clean up now. Then find the job that filled it (GitHub -> Actions, the run at that time). The runners start again by themselves after 5 minutes above the upper floor. GlitchTip is never touched."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max without(node) (increase(platform_disk_guard_trips_total[15m]))', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [0], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-platform-runner-offline
+        title: runner offline
+        condition: B
+        for: 1h
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "The platform box's runners have been paused or down for an hour, with no disk-guard trip"
+          runbook: "Panel -> Status -> Resume runners. If they stay down: the GitHub registration tokens. On the host, systemctl status homelab-runner-token.timer and scripts/runner-token.sh (PLATFORM_READ_KEY, GH_RUNNER_PAT expiry)."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: '(1 - max without(node) (platform_runner_state{state="running"})) and on() (max without(node) (increase(platform_disk_guard_trips_total[2h])) == 0)', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [0], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
