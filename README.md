@@ -150,6 +150,23 @@ alerting folder does not do that, which is how a standby kept a stale rule
 group for months. `--logging` re-runs `setup-guest-logging.sh` with
 `--docker-journald` (it restarts Docker in guests that run it).
 
+### Patching
+
+Three layers, none of them automatic for containers' *contents*:
+
+- **Container images** are pinned to exact versions in `docker-compose.yml`
+  and `control/Dockerfile`. `.github/dependabot.yml` opens a weekly PR for
+  each newer tag; merge it, then run the update above.
+- **The mon LXC's OS** gets security updates by itself:
+  `scripts/setup-unattended-upgrades.sh` (run by `bootstrap-lxc.sh` and on every
+  `update.sh`) turns on `unattended-upgrades` - security origins only, **no
+  automatic reboot**.
+- **Every other guest** (and the Proxmox hosts): run that script once inside
+  each Debian/Ubuntu guest, e.g.
+  `pct exec <ctid> -- bash -s < scripts/setup-unattended-upgrades.sh`. Alpine
+  guests are not covered: add a monthly `apk upgrade` to your routine.
+  Reboot when `/var/run/reboot-required` exists (at least monthly).
+
 ## Control panel
 
 A small always-on web UI on **:8080**, so routine work needs no console.

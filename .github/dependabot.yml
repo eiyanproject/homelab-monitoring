@@ -1,0 +1,21 @@
+# Weekly PRs for the container images this repo pins. Nothing here is merged
+# for you: a PR is the reminder, and the checks in docs/DEPLOY.md still apply.
+#
+# The "docker" ecosystem reads both the Dockerfile and the image: lines in
+# docker-compose.yml (VictoriaMetrics, VictoriaLogs, vmagent, Grafana).
+# There is no gomod/npm/cargo here - this repo has no such manifests. The
+# control panel is python3 stdlib only, so there is no pip manifest either.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      victoriametrics:
+        patterns: ["victoriametrics/*"]
+  - package-ecosystem: docker
+    directory: /control
+    schedule:
+      interval: weekly
