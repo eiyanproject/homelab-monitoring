@@ -149,6 +149,12 @@ say "Rendering config"
 sh "$ROOT/scripts/render-scrape.sh"   "$ROOT" | sed 's/^/  /'
 sh "$ROOT/scripts/render-alerting.sh" "$ROOT" | sed 's/^/  /'
 
+# ---- 4b. OS security updates ----------------------------------------------
+# Idempotent; a failure here must not stop the stack from being updated.
+say "OS security updates (unattended-upgrades)"
+bash "$ROOT/scripts/setup-unattended-upgrades.sh" 2>&1 | sed 's/^/  /' \
+  || warn "could not enable unattended-upgrades - run scripts/setup-unattended-upgrades.sh by hand"
+
 # ---- 5. containers ---------------------------------------------------------
 # up -d recreates only containers whose image or settings changed. Grafana and
 # vmagent read their provisioning/scrape files at start, so they are restarted

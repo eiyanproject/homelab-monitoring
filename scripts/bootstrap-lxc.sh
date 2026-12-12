@@ -131,6 +131,9 @@ pct exec "$CTID" -- bash -lc "
   git clone --depth 1 '${REPO}' /srv/monitoring
 "
 
+echo "==> enabling automatic security updates"
+pct exec "$CTID" -- bash /srv/monitoring/scripts/setup-unattended-upgrades.sh
+
 echo "==> writing .env"
 GRAFANA_PW=$(openssl rand -base64 18 | tr -d '/+=' | head -c 20)
 CONTROL_PW=$(openssl rand -base64 18 | tr -d '/+=' | head -c 20)
