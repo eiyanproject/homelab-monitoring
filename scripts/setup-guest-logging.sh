@@ -83,12 +83,26 @@ CONF
   fwd_action "$COLLECTOR"
 }
 
-push_conf() {  # $1 = ctid; config on stdin
-  local tmp; tmp=$(mktemp)
+push_conf() {  # $1 = ctid; config on stdin. Fails if the file is not there after.
+  local tmp rc=0; tmp=$(mktemp)
   cat > "$tmp"
-  pct push "$1" "$tmp" /etc/rsyslog.d/90-victorialogs.conf --perms 644
+  # Some images ship rsyslog without /etc/rsyslog.d, or with an rsyslog.conf
+  # that never reads it (seen on an Alpine guest, 2026-12-15). pct push into a
+  # missing folder prints an error but still exits 0, so the result is checked
+  # below rather than trusted.
+  pct exec "$1" -- sh -c '
+    mkdir -p /etc/rsyslog.d
+    if [ -f /etc/rsyslog.conf ] && ! grep -qE "^[^#]*rsyslog\.d" /etc/rsyslog.conf; then
+      printf "\n# added by homelab-monitoring setup-guest-logging.sh\ninclude(file=\"/etc/rsyslog.d/*.conf\" mode=\"optional\")\n" >> /etc/rsyslog.conf
+      echo "    rsyslog.conf did not read /etc/rsyslog.d - include added"
+    fi
+  ' || rc=1
+  pct push "$1" "$tmp" /etc/rsyslog.d/90-victorialogs.conf --perms 644 || rc=1
   rm -f "$tmp"
+  pct exec "$1" -- test -s /etc/rsyslog.d/90-victorialogs.conf || rc=1
+  return "$rc"
 }
+FAILED=""
 
 # Docker's log driver in a guest: none (no docker), journald, json-file (the
 # default - container stdout is NOT shipped) or custom (a daemon.json exists
@@ -177,7 +191,10 @@ for id in $IDS; do
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq && apt-get install -y -qq rsyslog
     ' || { echo "    install failed, skipping"; continue; }
-    guest_conf | push_conf "$id"
+    if ! guest_conf | push_conf "$id"; then
+      echo "    FAILED: /etc/rsyslog.d/90-victorialogs.conf could not be written - not forwarding"
+      FAILED="$FAILED $id"; continue
+    fi
     disable_imklog "$id"
     pct exec "$id" -- sh -c 'systemctl restart rsyslog' \
       || echo "    warning: could not restart rsyslog"
@@ -187,7 +204,10 @@ for id in $IDS; do
       command -v rsyslogd >/dev/null 2>&1 && exit 0
       apk add --no-cache rsyslog
     ' || { echo "    install failed, skipping"; continue; }
-    guest_conf | push_conf "$id"
+    if ! guest_conf | push_conf "$id"; then
+      echo "    FAILED: /etc/rsyslog.d/90-victorialogs.conf could not be written - not forwarding"
+      FAILED="$FAILED $id"; continue
+    fi
     disable_imklog "$id"
     pct exec "$id" -- sh -c 'rc-update add rsyslog default >/dev/null 2>&1; rc-service rsyslog restart' \
       || echo "    warning: could not restart rsyslog"
@@ -238,3 +258,8 @@ cat <<NEXT
     ss -lntp | grep ${PORT}
 
 NEXT
+
+if [[ -n "$FAILED" ]]; then
+  echo "  NOT forwarding:${FAILED} - see the FAILED lines above." >&2
+  exit 1
+fi
