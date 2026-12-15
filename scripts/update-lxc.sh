@@ -8,6 +8,8 @@
 #      are missing, and refreshes the scrape target list now
 #   5. optional (--logging): re-applies guest logging, including Docker
 #      container logs - this restarts Docker in guests that run it
+#   6. the after-update check (scripts/smoke.sh); on a failure it names the
+#      part and points at the snapshot. It never rolls back by itself.
 #
 # RUN THIS ON THE PROXMOX HOST, once per node. Standalone works too - it
 # turns /home/scripts/monitoring into the host checkout (in place: files
@@ -252,6 +254,19 @@ fi
 
 say "Status"
 "$ROOT/scripts/status.sh" --mon "$CT_IP" --ctid "$CTID" || true
+
+say "After-update check"
+# Read-only; it never rolls back by itself.
+if ! "$ROOT/scripts/smoke.sh" "http://$CT_IP"; then
+  echo >&2
+  echo "  error: the after-update check failed (the FAIL lines above). The update is in place." >&2
+  if [[ "$SNAPSHOT" == yes ]]; then
+    echo "  To go back: pct rollback $CTID $SNAPNAME" >&2
+  else
+    echo "  There is no snapshot from this run (it was started without --snapshot)." >&2
+  fi
+  exit 1
+fi
 
 if [[ "$SNAPSHOT" == yes ]]; then
   cat <<SNAP

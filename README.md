@@ -144,6 +144,10 @@ value; the timezone comes from the host), re-render alerting and scrape
 config, restart, and wait until healthy. On the host it installs the
 `gen-targets` and `report-snapshots` crons if they are missing and refreshes
 the target list. `--role` is saved in `.env`, so it is only needed once.
+Last comes the after-update check, `scripts/smoke.sh http://<lxc>` (read-only:
+VictoriaMetrics, VictoriaLogs, vmagent, Grafana and its version, a real query).
+On a failure it names the part and prints the rollback command; it never rolls
+back by itself. Homelab's update playbook runs the same check.
 
 On a standby, the rules Grafana already holds are removed too - an empty
 alerting folder does not do that, which is how a standby kept a stale rule
