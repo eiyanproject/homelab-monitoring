@@ -64,3 +64,31 @@ scrape_configs:
     file_sd_configs:
       - files: [/etc/vmagent/targets/services.json]
     relabel_configs: *target-labels
+
+  # The blackbox exporter itself. component=monitoring puts it under the
+  # "Monitoring component down" rule: if it dies every probe goes silent
+  # rather than failing, so it must be watched as a component.
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: [blackbox:9115]
+        labels:
+          component: monitoring
+
+  # Black-box probes: status and latency of every web service as a visitor
+  # sees it, with no /metrics and no change to the service. Targets are URLs
+  # in targets/probes.json (scripts/register-probe.sh). Each vmagent probes
+  # from its own node, so every series exists twice, like services:
+  # collapse with max without(node).
+  - job_name: blackbox
+    metrics_path: /probe
+    file_sd_configs:
+      - files: [/etc/vmagent/targets/probes.json]
+    relabel_configs:
+      # Default module, overridden by a `module` label on the target.
+      - {action: replace, target_label: __param_module, replacement: http_2xx}
+      - {action: replace, source_labels: [module], regex: "(.+)", target_label: __param_module}
+      # The URL becomes ?target=, is kept as `instance`, and the scrape goes
+      # to the exporter.
+      - {action: replace, source_labels: [__address__], target_label: __param_target}
+      - {action: replace, source_labels: [__param_target], target_label: instance}
+      - {action: replace, target_label: __address__, replacement: "blackbox:9115"}

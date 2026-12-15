@@ -4,6 +4,7 @@
 # Generated on the Proxmox host by scripts/gen-targets.sh
 targets/guests.json
 targets/services.json
+targets/probes.json
 
 # Local scratch
 *.log

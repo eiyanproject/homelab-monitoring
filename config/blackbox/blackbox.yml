@@ -1,0 +1,33 @@
+# blackbox_exporter modules. vmagent picks one per target with the `module`
+# label of targets/probes.json (default http_2xx) - see config/vmagent/scrape.yml.
+modules:
+  # A page that should answer 2xx (redirects are followed). Use for /healthz,
+  # /readyz or a public page.
+  http_2xx:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      follow_redirects: true
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+
+  # "Something answers and it is not broken": any status below 500. For
+  # services that put a login in front of everything, where 401/403 is a
+  # healthy answer. A 5xx, a refused connection or a timeout still fails.
+  http_not_5xx:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      follow_redirects: false
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      valid_status_codes: [200, 201, 202, 203, 204, 205, 206, 301, 302, 303, 304, 307, 308, 400, 401, 403, 404, 405, 406, 409, 410, 429]
+
+  # A plain TCP port, for non-HTTP services (target is host:port, no scheme).
+  tcp_connect:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4

@@ -1005,3 +1005,72 @@ groups:
                   query: {params: [B]}
                   reducer: {params: [], type: last}
                   type: query
+
+  # Black-box probes (targets/probes.json, blackbox_exporter). Both mon LXCs
+  # probe, so every query collapses the node label: a service is down only
+  # when NO node can reach it. An empty probe list means no series and no
+  # alert; the exporter itself is covered by "Monitoring component down".
+  - orgId: 1
+    name: probes
+    folder: Homelab Alerts
+    interval: 1m
+    rules:
+      - uid: hm-probe-down
+        title: Web service is not answering its probe
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} did not answer its probe at {{ $labels.instance }}"
+          runbook: "Open the Web service probes dashboard for the failing step. On the mon LXC: docker compose exec vmagent wget -qO- \"http://blackbox:9115/probe?target=<url>&module=<module>&debug=true\" shows the probe log (DNS, connect, TLS, status code). Down from both nodes means the service; down from one means that node or its route. A 401/403 on a login-gated page is a module choice: re-register with --module http_not_5xx."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max without(node) (probe_success)', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [1], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-probe-slow
+        title: Web service is slow to answer
+        condition: B
+        for: 15m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} takes over 3 s to answer at {{ $labels.instance }}"
+          runbook: "probe_duration_seconds is the whole request as a visitor sees it (connect, TLS, first byte, body). The Web service probes dashboard breaks it down by phase. Check the guest CPU, memory and I/O pressure on its own dashboard first."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'min without(node) (probe_duration_seconds) and on(instance, service) max without(node) (probe_success == 1)', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [3], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query

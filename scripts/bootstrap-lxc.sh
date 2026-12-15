@@ -160,6 +160,7 @@ EOF
   chmod 600 /srv/monitoring/.env
   cp -n /srv/monitoring/targets/guests.json.example   /srv/monitoring/targets/guests.json
   cp -n /srv/monitoring/targets/services.json.example /srv/monitoring/targets/services.json
+  cp -n /srv/monitoring/targets/probes.json.example   /srv/monitoring/targets/probes.json
 "
 
 # Alert channels are empty at this point. Generating the provisioning files

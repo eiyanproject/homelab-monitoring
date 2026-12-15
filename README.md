@@ -296,10 +296,10 @@ looks identical to a quiet one. Three ways to cover it, in order of preference:
 
 | Path | |
 | --- | --- |
-| `docker-compose.yml` | The five services, pinned |
+| `docker-compose.yml` | The six services, pinned |
 | `config/vmagent/` | Scrape config, file-based service discovery |
 | `config/grafana/provisioning/` | Datasources, dashboards, contact points, alert rules |
-| `dashboards/` | Proxmox, Stack Health, a variable-free copy for public sharing, the OCI box, and one per service (catalog, jellyfin, learnbox, platform, vault-loop) |
+| `dashboards/` | Proxmox, Stack Health, a variable-free copy for public sharing, the OCI box, and one per service (catalog, jellyfin, learnbox, platform, vault-loop), and the black-box probes |
 | `control/` | The always-on control panel (Alpine + Python stdlib) |
 | `scripts/` | Bootstrap, the host-side setup helpers, and `status.sh` |
 | `docs/` | Deploy guide, service contract, PVE alert notes |
@@ -387,6 +387,10 @@ is what you share; the token appears once the visitor lands.
 There is a contract rather than per-service integration work — roughly fifteen
 lines gets a service into dashboards, alerts and log search. See
 [docs/SERVICE-CONTRACT.md](docs/SERVICE-CONTRACT.md).
+
+A service with no `/metrics` can still be watched from outside:
+`scripts/register-probe.sh` adds its URL to the black-box probe list, which
+records status and latency (the same document explains it).
 
 ## Requirements
 
