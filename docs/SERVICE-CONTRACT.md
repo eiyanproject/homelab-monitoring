@@ -122,6 +122,39 @@ vmagent reloads it within 60 s. No restart.
 > `max without(node) (...)` before aggregating. A plain `sum` doubles the
 > figure, silently and plausibly.
 
+## Black-box probe (no `/metrics` needed)
+
+A service that cannot or does not yet expose `/metrics` (a third-party app, or
+one nobody has touched in months) is still checked from outside:
+`blackbox_exporter` requests a URL and records whether it answered
+(`probe_success`), the HTTP code (`probe_http_status_code`) and how long the
+whole request took (`probe_duration_seconds`, with phases in
+`probe_http_duration_seconds`). Nothing changes in the service. It is also the
+check that notices a 502 while every CPU graph looks fine.
+
+```bash
+./scripts/register-probe.sh --ctid 200 --service kakeibo --url http://192.168.0.50:3000/
+./scripts/register-probe.sh --ctid 200 --service kakeibo --url http://192.168.0.50:3000/ --yes
+```
+
+Per node, like services, into `targets/probes.json`; vmagent reloads it within
+60 s. Pick the URL a visitor uses, or `/healthz` if the service has one. Modules:
+
+| `--module` | Passes when | For |
+| --- | --- | --- |
+| `http_2xx` (default) | 2xx after following redirects | public pages, `/healthz`, `/readyz` |
+| `http_not_5xx` | any answer below 500, redirects not followed | pages behind a login (401/403 is healthy) |
+| `tcp_connect` | the port accepts (`--url host:port`) | non-HTTP services |
+
+Two alert rules cover every probe: **not answering** (critical, 5 minutes,
+down from both nodes) and **slow** (warning, over 3 s for 15 minutes). The
+**Web service probes** dashboard shows status and latency per URL. A service
+with both `/metrics` and a probe will alert twice when it is down - register a
+probe only where `up{}` is not enough, or accept the second message.
+
+The exporter is not published on any port: it fetches whatever URL it is
+asked to, so only vmagent on the compose network may call it.
+
 ## Make it automatic
 
 Put this in `CLAUDE.md` in each service repo so new services arrive
