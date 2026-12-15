@@ -388,6 +388,38 @@ There is a contract rather than per-service integration work — roughly fifteen
 lines gets a service into dashboards, alerts and log search. See
 [docs/SERVICE-CONTRACT.md](docs/SERVICE-CONTRACT.md).
 
+## Features
+
+- **Metrics for the whole cluster**: nodes, guests and storage, pushed by Proxmox with nothing installed on the hypervisor.
+- **A complete second copy** of every metric on the other node, and a disk buffer that fills the gap after an outage.
+- **Central logs** from the guests through rsyslog, searchable in VictoriaLogs, 30 days.
+- **Alerting** with rules for the cluster, the guests, the stack itself and each registered service, delivered to ntfy, Discord or Telegram, with a "back to normal" message.
+- **Dashboards** for Proxmox, the stack's own health, the OCI box and each registered service.
+- **One read-only public dashboard** that can be shared without a login.
+- **An off-site tier** on an OCI VM: ntfy, plus a watchdog that alerts when a node stops answering.
+- **A control panel** to start, stop and promote services, change alert channels and credentials, and read logs, without a console.
+- **A service contract** to add a service in about fifteen lines.
+
+## Targets and limits
+
+These are the targets the system is run against. They are statements of intent: nothing here is enforced by a test, and where a figure has not been measured it says so.
+
+| | |
+|---|---|
+| Availability | Best effort for a home lab. One node may be down for **a day** with nothing lost, because the other holds a full copy. Both nodes down is not covered, except that the OCI watchdog says so within about 5 minutes. |
+| Recovery | Rebuild a node from `bootstrap-lxc.sh` and let the peer refill it. History is expendable: **losing up to 90 days of metrics and 30 days of logs is acceptable**. Config lives in git and `.env`. |
+| Response time | Dashboards load in **under 3 s** on the LAN. Not yet measured; memory is the only performance figure measured so far. |
+| Storage growth | Retention caps it: metrics 90 d, logs 30 d (`METRICS_RETENTION`, `LOGS_RETENTION`), on a 40 GB disk per node. The current size and the growth per month are **not recorded yet**. Read them with `docker exec hm-victoriametrics du -sh /storage` and `docker exec hm-victorialogs du -sh /vlogs`. The guest disk-full alert covers the mon LXCs. |
+| Sensitive data | The **logs may contain sensitive lines from guests** (commands, user names, addresses). They are LAN only and kept 30 days. Secrets in `.env` and the generated alerting files are git-ignored. Metrics hold no personal data. |
+| Supported clients | A desktop browser. Grafana on a phone works for reading; the control panel is not designed for a phone. |
+
+### The OCI box
+
+ntfy and the watchdog listen on `127.0.0.1` behind Caddy and cloudflared, so **none of our ports needs to be open on the OCI security list**. The only inbound rule the repo depends on is SSH (22) for you, and 80/443 only if Caddy serves the site directly rather than through the tunnel. The actual security list lives in the OCI console, not in this repo: check it against this paragraph when you change it.
+
+- **SSH**: logins are reported to the phone by `oci/setup-oci-host.sh` (`pam_exec`, sessions only, never failed attempts). `tailscale ssh` bypasses PAM and is not reported. The repo does not set `PasswordAuthentication` or `PermitRootLogin`; intended: keys only, no root login.
+- **Patching**: the repo does not configure `unattended-upgrades`. OS packages are updated by hand with `apt`. `oci/update-oci.sh --yes` updates only this repo's own pieces (watchdog, host metrics, login hook). ntfy is installed once from the latest GitHub release `.deb`, so `apt` does not update it.
+
 ## Requirements
 
 - Proxmox VE 9.0+ (built and run against 9.2)
