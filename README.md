@@ -388,6 +388,15 @@ There is a contract rather than per-service integration work — roughly fifteen
 lines gets a service into dashboards, alerts and log search. See
 [docs/SERVICE-CONTRACT.md](docs/SERVICE-CONTRACT.md).
 
+## Checks that run without a cluster
+
+`just check` (or `python3 -m unittest discover -s tests`) lints the alert rules
+(`tests/lint_alert_rules.py`: unique `hm-` uid and title, severity, summary and
+runbook present, `condition` names a real refId, only known datasources,
+balanced PromQL), syntax-checks the scripts and control panel, and runs the
+lint's own tests. It needs only Python 3 and checks the files, not that a rule
+fires - that is `scripts/test-alert.sh` and the DEPLOY.md exit criteria.
+
 ## Requirements
 
 - Proxmox VE 9.0+ (built and run against 9.2)
