@@ -366,8 +366,13 @@ if ! done_step start; then
   say "Starting the stack as $NEW_ROLE"
   ct_running || pct start "$CTID"
   pct exec "$CTID" -- bash /srv/monitoring/scripts/update.sh --no-pull --role "$NEW_ROLE"
-  if [[ "$P_LEAN" == yes ]]; then
+  # Only a standby may run without Grafana: on the primary, Grafana IS the
+  # alerting. Promoting in the control panel leaves LEAN_MODE as it was, so a
+  # lean node that was promoted must keep Grafana running here.
+  if [[ "$P_LEAN" == yes && "$NEW_ROLE" == standby ]]; then
     ct docker stop hm-grafana >/dev/null && echo "  lean mode: Grafana stopped again"
+  elif [[ "$P_LEAN" == yes ]]; then
+    echo "  lean mode is set but this node is the primary - Grafana left running"
   fi
   mark start
 fi
