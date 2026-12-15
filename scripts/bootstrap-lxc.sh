@@ -8,12 +8,15 @@
 #       --gw 192.168.0.1 --peer 192.168.0.201 --role primary
 #
 # Nothing is created until you pass --yes. Without it you get the plan only.
+# --no-start creates the stack's containers and volumes but starts nothing -
+# rebuild-lxc.sh uses it to put saved data in place first.
 set -euo pipefail
 
 CTID=""; HOSTNAME_=""; IP=""; GW=""; PEER=""; ROLE="primary"
-STORAGE="local-lvm"; DISK="40"; MEMORY="1536"; CORES="2"; BRIDGE="vmbr0"
+# 20 GB: a node at full 90-day retention used 6 GB (measured 2026-12-13).
+STORAGE="local-lvm"; DISK="20"; MEMORY="1536"; CORES="2"; BRIDGE="vmbr0"
 REPO="https://github.com/eiyanproject/homelab-monitoring.git"
-CONFIRM="no"; LEAN="no"; CONTROL_PORT="8080"
+CONFIRM="no"; LEAN="no"; CONTROL_PORT="8080"; START="yes"
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -33,8 +36,9 @@ while [[ $# -gt 0 ]]; do
     --repo)     REPO="$2"; shift 2 ;;
     --control-port) CONTROL_PORT="$2"; shift 2 ;;
     --lean)     LEAN="yes"; shift ;;
+    --no-start) START="no"; shift ;;
     --yes)      CONFIRM="yes"; shift ;;
-    -h|--help)  sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '2,14p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -122,7 +126,7 @@ pct exec "$CTID" -- bash -lc '
 '
 
 echo "==> installing Docker"
-pct exec "$CTID" -- bash -lc 'curl -fsSL https://get.docker.com | sh' >/dev/null
+pct exec "$CTID" -- bash -lc 'command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh' >/dev/null
 
 echo "==> cloning repo"
 pct exec "$CTID" -- bash -lc "
@@ -172,6 +176,16 @@ pct exec "$CTID" -- bash -lc 'sh /srv/monitoring/scripts/render-alerting.sh /srv
 # substituted into the scrape config here instead.
 echo "==> generating scrape config"
 pct exec "$CTID" -- bash -lc 'sh /srv/monitoring/scripts/render-scrape.sh /srv/monitoring'
+
+if [[ "$START" == "no" ]]; then
+  # Pull, build and create the containers and named volumes, run nothing.
+  echo "==> creating the stack without starting it (first pull and build take a few minutes)"
+  pct exec "$CTID" -- bash -lc 'cd /srv/monitoring && docker compose create --build'
+  echo
+  echo "  Created, not started (--no-start). The generated passwords in .env are"
+  echo "  replaced by whoever called this with --no-start."
+  exit 0
+fi
 
 echo "==> starting the stack (first pull and build take a few minutes)"
 pct exec "$CTID" -- bash -lc 'cd /srv/monitoring && docker compose up -d --build'

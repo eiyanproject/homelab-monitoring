@@ -295,6 +295,37 @@ Do not port-forward Grafana. A tunnel with an access policy, or a mesh VPN.
 
 ---
 
+## Rebuilding a node
+
+`scripts/rebuild-lxc.sh` replaces one mon LXC with a fresh one (default 20 GB)
+and puts its data back - see the README for where each piece comes from. Run
+it on the host that owns the container, from `/home/scripts/monitoring`.
+
+Both nodes, without ever losing alerting:
+
+1. **The standby first.** On its host:
+   `./scripts/rebuild-lxc.sh --ctid <standby> --peer-ctid <primary>` - read the
+   plan, then again with `--yes`. Alerting carries on from the primary.
+2. **Check it.** The script compares the series 30 days back with the peer and
+   the log count with what it saw before; both must match. Look at a 90-day
+   graph and a recent log search in that node's Grafana.
+3. **Promote it** from its control panel. For the minute until step 4 stops
+   the old primary, alerts may arrive twice.
+4. **The old primary.** On its host:
+   `./scripts/rebuild-lxc.sh --ctid <old primary> --peer-ctid <new primary> --role standby --yes`.
+   It comes back as the standby; `update.sh` removes the alert rules its
+   restored Grafana database still holds.
+5. **Clean up** once both have run well for a few days: the vzdump archives
+   (named in each run's last lines) and `/var/lib/vz/hm-rebuild/<ctid>`.
+
+The OCI watchdog reports each node down while it is being rebuilt. If a run
+stops part-way, run the same command again: it carries on from the step that
+did not finish. Settings in the old container's Proxmox config that
+`bootstrap-lxc.sh` does not set (tags, mount points, startup order) are listed
+in the plan; set those again by hand.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause |

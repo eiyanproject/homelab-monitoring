@@ -150,6 +150,33 @@ alerting folder does not do that, which is how a standby kept a stale rule
 group for months. `--logging` re-runs `setup-guest-logging.sh` with
 `--docker-journald` (it restarts Docker in guests that run it).
 
+## Rebuilding a node
+
+An LXC disk can grow but never shrink, so a smaller disk (or a clean
+container) means building the mon LXC again. `rebuild-lxc.sh` does that for one
+node, on its Proxmox host, keeping its CTID, IP, hostname, passwords and data:
+
+```bash
+./scripts/rebuild-lxc.sh --ctid 200 --peer-ctid 201                        # plan only
+./scripts/rebuild-lxc.sh --ctid 200 --peer-ctid 201 --yes                  # rebuild at 20 GB
+./scripts/rebuild-lxc.sh --ctid 201 --peer-ctid 200 --role standby --yes   # and change role
+```
+
+The data comes from two places, because only metrics are mirrored:
+
+| Data | Comes from |
+|---|---|
+| Metrics | the **other** node's VictoriaMetrics (vmbackup snapshot, nothing stopped there). Samples that arrive during the rebuild wait in the other node's vmagent queue and replay once this node is back |
+| Logs | **this** container, saved before it is destroyed - guests ship logs to their own node only |
+| Grafana, `.env`, `targets/`, vmagent's queue | **this** container, likewise |
+
+Before destroying anything it takes a vzdump of the container (storage
+`local` by default) as the rollback copy. Each step is recorded in
+`/var/lib/vz/hm-rebuild/<ctid>`; if a run stops part-way, run the same command
+again and it carries on from there. The other node must be up for the whole
+run - rebuild one node at a time. The steps for both nodes, in order, are in
+[docs/DEPLOY.md](docs/DEPLOY.md#rebuilding-a-node).
+
 ## Control panel
 
 A small always-on web UI on **:8080**, so routine work needs no console.
@@ -391,7 +418,7 @@ lines gets a service into dashboards, alerts and log search. See
 ## Requirements
 
 - Proxmox VE 9.0+ (built and run against 9.2)
-- ~1.5 GB RAM and 40 GB disk per node
+- ~1.5 GB RAM and 20 GB disk per node (a node at full 90-day retention uses about 6 GB)
 - Debian LXC template downloaded (`pveam available --section system | grep debian`)
 
 ## Licence
