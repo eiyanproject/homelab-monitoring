@@ -57,12 +57,37 @@ else
   if [[ "$st" != "running" ]]; then
     bad "mon LXC ${CTID} is ${st}"
   else
-    n=$(pct exec "$CTID" -- docker ps --format '{{.Names}}' 2>/dev/null | grep -c '^hm-')
-    [[ "$n" -ge 5 ]] && ok "mon LXC ${CTID} running, ${n}/5 containers" \
-                     || bad "mon LXC ${CTID} running but only ${n}/5 containers"
-    gs=$(pct exec "$CTID" -- docker ps --format '{{.Names}}' 2>/dev/null | grep -c '^hm-grafana')
-    [[ "$gs" -eq 1 ]] && ok "Grafana running (http://${MON}:3000)" \
-                      || info "Grafana stopped - lean mode. Start it from the panel."
+    running=$(pct exec "$CTID" -- docker ps --format '{{.Names}}' 2>/dev/null || true)
+    missing=""
+    for c in hm-victoriametrics hm-victorialogs hm-vmagent hm-control; do
+      grep -qx "$c" <<<"$running" || missing="$missing ${c#hm-}"
+    done
+    grafana="no"; grep -qx hm-grafana <<<"$running" && grafana="yes"
+    envv() { pct exec "$CTID" -- sh -c "grep -E '^$1=' /srv/monitoring/.env | head -1 | cut -d= -f2-" 2>/dev/null | tr -d '"' || true; }
+    case "$(envv ALERTING_DIR)" in *alerting-disabled*) role=standby ;; *) role=primary ;; esac
+    lean=$(envv LEAN_MODE)
+    n=$(( 4 - $(wc -w <<<"$missing") ))
+    [[ "$grafana" == yes ]] && n=$((n + 1))
+    # A lean standby keeps Grafana stopped on purpose (--lean): 4/5 is its
+    # healthy state, not a fault. On the primary, Grafana IS the alerting.
+    if [[ -n "$missing" ]]; then
+      bad "mon LXC ${CTID} running but only ${n}/5 containers - not running:${missing}"
+    elif [[ "$grafana" == yes ]]; then
+      ok "mon LXC ${CTID} running, 5/5 containers"
+    elif [[ "$role" == standby && "$lean" == yes ]]; then
+      ok "mon LXC ${CTID} running, 4/5 containers (lean standby: Grafana stopped on purpose)"
+    else
+      ok "mon LXC ${CTID} running, 4/5 containers"
+    fi
+    if [[ "$grafana" == yes ]]; then
+      ok "Grafana running (http://${MON}:3000)"
+    elif [[ "$role" == primary ]]; then
+      bad "Grafana stopped on the PRIMARY - no alert rules are being evaluated. Start it from the panel."
+    elif [[ "$lean" == yes ]]; then
+      info "Grafana stopped - lean mode. Start it from the panel to look at dashboards."
+    else
+      todo "Grafana stopped on this standby, and lean mode is off - start it from the panel"
+    fi
     # 401 means it answered and is asking for the basic-auth password, which
     # is proof it is running - do not report that as a failure.
     code=$(curl -s --max-time 4 -o /dev/null -w '%{http_code}' "http://${MON}:8080/" 2>/dev/null)
