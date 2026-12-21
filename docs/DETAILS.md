@@ -415,6 +415,32 @@ single-page app that routes on the browser's URL, so a rewritten request
 arrives with the right HTML and then renders "Page not found". The clean path
 is what you share; the token appears once the visitor lands.
 
+### One hostname, either node
+
+Only the primary runs Grafana when the standby is lean, and the roles can
+swap. So the proxy lists **both** nodes and sends traffic to the first one
+whose Grafana answers its health check:
+
+```
+reverse_proxy <primary>:3000 <standby>:3000 {
+	lb_policy first
+	health_uri /api/health
+	health_interval 10s
+	health_timeout 5s
+	fail_duration 30s
+}
+```
+
+A stopped Grafana fails the check, and within about 15 s the other one takes
+the traffic. Nothing needs changing at the next swap. Pointing at one IP is
+what broke the public link after the 2026-12-15 swap.
+
+Each Grafana keeps its own shares, so the shared dashboard must exist on
+**both** nodes **with the same token**, or `/homelab` breaks whenever the other
+node is serving. Grafana's API accepts a chosen token:
+`POST /api/dashboards/uid/hm-proxmox-public/public-dashboards` with
+`{"accessToken":"<32-hex>","isEnabled":true,"share":"public"}`.
+
 ## Adding your own services
 
 There is a contract rather than per-service integration work — roughly fifteen
