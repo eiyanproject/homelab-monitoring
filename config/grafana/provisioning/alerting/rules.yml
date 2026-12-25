@@ -1045,18 +1045,18 @@ groups:
       - uid: hm-wardrobe-errors
         title: wardrobe is returning 5xx
         condition: B
-        for: 10m
+        for: 1m
         noDataState: OK
         execErrState: OK
         labels: {severity: warning}
         annotations:
-          summary: "Over 5% of wardrobe requests are failing"
+          summary: "Over 5% of wardrobe requests failed in the last 10 minutes, at least 3"
           runbook: "Open http://192.168.0.119:8080/api/v1/debug/errors, or GlitchTip's wardrobe project. If it began with an update: update-lxc.sh wardrobe --rollback --yes."
         data:
           - refId: A
             relativeTimeRange: {from: 900, to: 0}
             datasourceUid: victoriametrics
-            model: {editorMode: code, expr: '(sum(max without(node) (rate(wardrobe_requests_total{status=~"5..",route!~"/metrics|/healthz|/readyz"}[10m]))) / sum(max without(node) (rate(wardrobe_requests_total{route!~"/metrics|/healthz|/readyz"}[10m]))) * 100) and on() (sum(max without(node) (increase(wardrobe_requests_total{status=~"5..",route!~"/metrics|/healthz|/readyz"}[10m]))) >= 3)', instant: true, range: false, refId: A}
+            model: {editorMode: code, expr: '(sum(max without(node) (increase(wardrobe_requests_total{status=~"5..",route!~"/metrics|/healthz|/readyz"}[10m]))) / sum(max without(node) (increase(wardrobe_requests_total{route!~"/metrics|/healthz|/readyz"}[10m]))) * 100) and on() (sum(max without(node) (increase(wardrobe_requests_total{status=~"5..",route!~"/metrics|/healthz|/readyz"}[10m]))) >= 3)', instant: true, range: false, refId: A}
           - refId: B
             relativeTimeRange: {from: 900, to: 0}
             datasourceUid: __expr__

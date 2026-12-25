@@ -411,7 +411,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Failed requests",
-      "description": "Alert above 5% for 10 minutes.",
+      "description": "Alert above 5% over 10 minutes, from 3 failures on.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -460,7 +460,7 @@
         {
           "refId": "A",
           "editorMode": "code",
-          "expr": "(sum(max without(node) (rate(wardrobe_requests_total{status=~\"5..\",route!~\"/metrics|/healthz|/readyz\"}[5m]))) or vector(0)) / sum(max without(node) (rate(wardrobe_requests_total{route!~\"/metrics|/healthz|/readyz\"}[5m]))) * 100",
+          "expr": "(sum(max without(node) (increase(wardrobe_requests_total{status=~\"5..\",route!~\"/metrics|/healthz|/readyz\"}[5m]))) or vector(0)) / sum(max without(node) (increase(wardrobe_requests_total{route!~\"/metrics|/healthz|/readyz\"}[5m]))) * 100",
           "range": true,
           "instant": false,
           "legendFormat": "server errors"
