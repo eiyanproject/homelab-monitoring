@@ -1005,3 +1005,126 @@ groups:
                   query: {params: [B]}
                   reducer: {params: [], type: last}
                   type: query
+
+  # The wardrobe app (CT 119 on eiyan, eiyanproject/homelab docs/WARDROBE.md).
+  # The PVE guest rules already cover CT 119 stopping and its disk passing 90%.
+  - orgId: 1
+    name: wardrobe
+    folder: Homelab Alerts
+    interval: 1m
+    rules:
+      - uid: hm-wardrobe-down
+        title: wardrobe is not responding
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          summary: "The wardrobe app (192.168.0.119:8080) has stopped answering its scrape"
+          runbook: "On eiyan: pct status 119, then pct exec 119 -- /opt/wardrobe/deploy.sh status. Restart: pct exec 119 -- rc-service wardrobe restart. If it broke after an update: update-lxc.sh wardrobe --rollback --yes."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'max without(node) (up{service="wardrobe"})', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [1], type: lt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-wardrobe-errors
+        title: wardrobe is returning 5xx
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "Over 5% of wardrobe requests are failing"
+          runbook: "Open http://192.168.0.119:8080/api/v1/debug/errors, or GlitchTip's wardrobe project. If it began with an update: update-lxc.sh wardrobe --rollback --yes."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: '(sum(max without(node) (rate(wardrobe_requests_total{status=~"5..",route!~"/metrics|/healthz|/readyz"}[10m]))) / sum(max without(node) (rate(wardrobe_requests_total{route!~"/metrics|/healthz|/readyz"}[10m]))) * 100) and on() (sum(max without(node) (increase(wardrobe_requests_total{status=~"5..",route!~"/metrics|/healthz|/readyz"}[10m]))) >= 3)', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [5], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-wardrobe-tagging-stuck
+        title: wardrobe tagging is stuck
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "Photos are waiting to be tagged and none was finished for 15 minutes"
+          runbook: "On eiyan: pct exec 119 -- docker restart wardrobe-tagger-1. Adding clothes by hand keeps working, and waiting photos are tagged once it runs."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'min_over_time((sum(max without(node) (wardrobe_tag_jobs{state=~"queued|running"})))[15m:1m]) and on() (changes((sum(max without(node) (wardrobe_tag_jobs{state=~"done|failed"})))[15m:1m]) == 0)', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [0], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
+
+      - uid: hm-wardrobe-disk
+        title: wardrobe disk is filling
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          summary: "CT 119's disk is over 85% full; at 90% the app refuses new photos"
+          runbook: "On eiyan: pct resize 119 rootfs +1G (check local-lvm's free space first). What takes the room: pct exec 119 -- du -xh -d 3 / | sort -h | tail."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: victoriametrics
+            model: {editorMode: code, expr: 'system_disk{host="wardrobe"} / system_maxdisk{host="wardrobe"} * 100', instant: true, range: false, refId: A}
+          - refId: B
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              refId: B
+              conditions:
+                - evaluator: {params: [85], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+                  type: query
